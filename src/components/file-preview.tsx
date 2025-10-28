@@ -40,7 +40,7 @@ export function FilePreview({
         let headers: string[] = [];
         let rows: string[][] = [];
         let totalRows = 0;
-        let issues: string[] = [];
+        const issues: string[] = [];
 
         if (fileType === 'csv') {
           // Parse CSV

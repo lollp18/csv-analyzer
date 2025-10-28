@@ -1,3 +1,4 @@
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -6,7 +7,8 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  ResponsiveContainer
+  ResponsiveContainer,
+  Legend
 } from "recharts";
 
 type DistributionCardProps = {
@@ -19,16 +21,15 @@ type DistributionCardProps = {
 };
 
 export function DistributionCard({ title, columnStats }: DistributionCardProps) {
-  // Format number for axis
   const formatNumber = (num: number) => {
-    if (Math.abs(num) >= 1000000) {
-      return (num / 1000000).toFixed(1) + 'M';
-    }
-    if (Math.abs(num) >= 1000) {
-      return (num / 1000).toFixed(1) + 'K';
-    }
-    return num.toFixed(1);
+    if (Math.abs(num) >= 1e6) return (num / 1e6).toFixed(1) + 'M';
+    if (Math.abs(num) >= 1e3) return (num / 1e3).toFixed(1) + 'K';
+    return num.toFixed(0);
   };
+
+  const truncateText = (text: string, maxLength: number = 20) => {
+      return text.length > maxLength ? text.substring(0, maxLength) + '...' : text;
+  }
 
   return (
     <Card>
@@ -36,55 +37,63 @@ export function DistributionCard({ title, columnStats }: DistributionCardProps) 
         <CardTitle className="text-lg">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <ScrollArea className="h-[600px]">
-          <div className="space-y-8">
+        <ScrollArea className="h-[600px] pr-4">
+          <div className="space-y-10">
             {Object.entries(columnStats).map(([colName, stats]) => (
-              <div key={colName} className="space-y-4">
-                <div className="flex justify-between items-baseline">
-                  <h3 className="font-medium">{colName}</h3>
-                  <span className="text-sm text-gray-500">
-                    {stats.distinct} eindeutige Werte
+              <div key={colName}>
+                 <div className="flex justify-between items-baseline mb-2">
+                  <h3 className="font-medium truncate" title={colName}>{colName}</h3>
+                  <span className="text-sm text-gray-500 whitespace-nowrap">
+                    {stats.distinct} Eindeutige Werte
                   </span>
                 </div>
 
-                {/* Show histogram for numeric columns with histogram data */}
-                {stats.histogram && (
-                  <div className="h-[200px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={stats.histogram}>
-                        <XAxis 
-                          dataKey="bin" 
-                          tickFormatter={formatNumber}
-                          fontSize={12}
-                        />
-                        <YAxis 
-                          tickFormatter={formatNumber}
-                          fontSize={12}
-                        />
-                        <Tooltip 
-                          formatter={(value: number) => [value, 'Anzahl']}
-                          labelFormatter={(label) => `Wert: ${formatNumber(label)}`}
-                        />
-                        <Bar dataKey="count" fill="#22c55e" />
-                      </BarChart>
-                    </ResponsiveContainer>
+                {stats.histogram ? (
+                  // Histogram for NUMERIC data
+                  <div className="h-[250px]">
+                     <h4 className="text-sm font-medium mb-2">Werteverteilung</h4>
+                     <ResponsiveContainer width="100%" height="100%">
+                       <BarChart data={stats.histogram} margin={{ top: 5, right: 20, left: -10, bottom: 20 }}>
+                         <XAxis 
+                           dataKey="bin" 
+                           tickFormatter={formatNumber}
+                           angle={-45}
+                           textAnchor="end"
+                           height={50}
+                           fontSize={12}
+                         />
+                         <YAxis tickFormatter={formatNumber} fontSize={12} />
+                         <Tooltip 
+                           formatter={(value: number) => [value, 'Anzahl']}
+                           labelFormatter={(label) => `Bereich: ${formatNumber(label)}`}
+                         />
+                         <Bar dataKey="count" fill="#22c55e" />
+                       </BarChart>
+                     </ResponsiveContainer>
+                  </div>
+                ) : (
+                  // Bar chart for CATEGORICAL data (top values)
+                  <div className="h-[250px]">
+                      <h4 className="text-sm font-medium mb-2">Häufigste Werte</h4>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={stats.topValues} layout="vertical" margin={{ top: 5, right: 20, left: 60, bottom: 5 }}>
+                            <XAxis type="number" tickFormatter={formatNumber} fontSize={12}/>
+                            <YAxis 
+                                type="category" 
+                                dataKey="value"
+                                tickFormatter={truncateText}
+                                width={150}
+                                fontSize={12}
+                            />
+                            <Tooltip 
+                                formatter={(value: number) => [value, 'Anzahl']}
+                                labelFormatter={(label) => `Wert: ${label}`}
+                            />
+                            <Bar dataKey="count" fill="#3b82f6" />
+                        </BarChart>
+                      </ResponsiveContainer>
                   </div>
                 )}
-
-                {/* Show top values */}
-                <div>
-                  <h4 className="text-sm font-medium mb-2">Häufigste Werte:</h4>
-                  <div className="grid grid-cols-1 gap-2">
-                    {stats.topValues.map(({ value, count }, i) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate flex-1 mr-4">{value}</span>
-                        <span className="text-gray-500 whitespace-nowrap">
-                          {count}× ({((count / stats.distinct) * 100).toFixed(1)}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
               </div>
             ))}
           </div>

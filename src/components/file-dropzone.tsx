@@ -1,130 +1,70 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Upload, AlertTriangle, X } from 'lucide-react';
-import { FilePreview } from './file-preview';
-import { toast } from 'sonner';
+'use client';
 
-export default function FileDropzone({
-  label,
-  accept = '.csv,.xlsx,.xls',
-  onFileSelected,
-  file,
-  maxFileSize = 100 * 1024 * 1024, // 100MB default max
-}: {
-  label: string;
-  accept?: string;
-  onFileSelected: (file: File | null) => void;
-  file?: File | null;
-  maxFileSize?: number;
-}) {
-  const [isDragging, setIsDragging] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+import { useCallback } from 'react';
+import { useDropzone } from 'react-dropzone';
+import { UploadCloud, File as FileIcon, Trash2 } from 'lucide-react';
+import { ScrollArea } from './ui/scroll-area';
+import { Button } from './ui/button';
 
-  const validateFile = (file: File): string | null => {
-    // Check file size
-    if (file.size > maxFileSize) {
-      return `Datei zu groß (${(file.size / 1024 / 1024).toFixed(1)} MB). Maximum ist ${(maxFileSize / 1024 / 1024).toFixed(0)} MB.`;
-    }
+interface FileDropzoneProps {
+  onFilesSelected: (files: File[]) => void;
+  files: File[];
+}
 
-    // Check file extension
-    const ext = '.' + file.name.split('.').pop()?.toLowerCase();
-    const validExts = accept.split(',');
-    if (!validExts.includes(ext)) {
-      return `Ungültiger Dateityp. Erlaubt sind: ${accept}`;
-    }
+export default function FileDropzone({ onFilesSelected, files }: FileDropzoneProps) {
+  const onDrop = useCallback(
+    (acceptedFiles: File[]) => {
+      onFilesSelected(acceptedFiles);
+    },
+    [onFilesSelected]
+  );
 
-    return null;
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { 'text/csv': ['.csv'] },
+  });
+
+  const removeFile = (fileToRemove: File) => {
+    const newFiles = files.filter((file) => file !== fileToRemove);
+    onFilesSelected(newFiles);
   };
-
-  const handleFile = (file: File | null) => {
-    if (!file) {
-      onFileSelected(null);
-      return;
-    }
-
-    const error = validateFile(file);
-    if (error) {
-      toast.error(error);
-      return;
-    }
-
-    onFileSelected(file);
-  };
-
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) handleFile(f);
-  }, [onFileSelected]);
-
-  const onDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  }, []);
-
-  const onDragLeave = useCallback(() => setIsDragging(false), []);
 
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium text-gray-700">{label}</label>
-        {file && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onFileSelected(null)}
-            className="text-gray-500 h-6 px-2"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        )}
-      </div>
-      
+    <div className="w-full space-y-4">
       <div
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        className={`mt-1 flex items-center justify-center p-4 border-2 border-dashed rounded-md bg-surface-elevated ${
-          isDragging ? 'border-primary' : 'border-gray-200'
-        } ${file ? 'border-green-200 bg-green-50' : ''}`}
-      >
-        <input
-          type="file"
-          accept={accept}
-          ref={inputRef}
-          onChange={(e) => handleFile(e.target.files?.[0] || null)}
-          className="hidden"
-        />
-        <div className="text-center">
-          {!file ? (
-            <>
-              <p className="text-sm text-gray-500">Ziehe eine Datei hierher oder</p>
-              <div className="mt-2">
-                <Button 
-                  variant="outline" 
-                  onClick={() => inputRef.current?.click()} 
-                  className="text-primary border-primary"
-                >
-                  <Upload className="w-4 h-4 mr-2" /> Datei auswählen
-                </Button>
-              </div>
-              <p className="mt-2 text-xs text-gray-400">
-                Max. {(maxFileSize / 1024 / 1024).toFixed(0)} MB • {accept}
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-gray-600 flex items-center justify-center">
-              <span className="truncate max-w-xs">{file.name}</span>
-              <span className="ml-2 text-gray-400">
-                {(file.size / 1024 / 1024).toFixed(2)} MB
-              </span>
-            </p>
-          )}
+        {...getRootProps()}
+        className={`p-10 border-2 border-dashed rounded-lg text-center cursor-pointer transition-colors ${
+          isDragActive ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:border-gray-400'
+        }`}>
+        <input {...getInputProps()} />
+        <div className="flex flex-col items-center justify-center space-y-2">
+          <UploadCloud className={`h-12 w-12 ${isDragActive ? 'text-blue-500' : 'text-gray-400'}`} />
+          <p className="text-lg font-semibold">
+            {isDragActive ? 'Drop the files here ...' : "Drag 'n' drop some files here, or click to select files"}
+          </p>
+          <p className="text-sm text-gray-500">Only *.csv files will be accepted</p>
         </div>
       </div>
-
-   
+      {files.length > 0 && (
+        <div>
+          <h4 className="font-semibold mb-2">Selected Files:</h4>
+          <ScrollArea className="h-32 w-full rounded-md border p-2">
+            <div className="space-y-2">
+              {files.map((file, index) => (
+                <div key={index} className="flex items-center justify-between p-2 rounded-md bg-gray-50">
+                  <div className="flex items-center space-x-2">
+                    <FileIcon className="h-5 w-5 text-gray-500" />
+                    <span className="text-sm font-medium">{file.name}</span>
+                  </div>
+                  <Button variant="ghost" size="icon" onClick={() => removeFile(file)}>
+                    <Trash2 className="h-4 w-4 text-red-500" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </ScrollArea>
+        </div>
+      )}
     </div>
   );
 }

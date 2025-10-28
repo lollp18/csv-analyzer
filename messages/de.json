@@ -1,0 +1,92 @@
+{
+  "LoginPage": {
+    "title": "Melden Sie sich bei Ihrem Konto an",
+    "emailLabel": "E-Mail",
+    "emailPlaceholder": "sie@beispiel.com",
+    "passwordLabel": "Passwort",
+    "submitButton": "Anmelden",
+    "signupText": "Haben Sie noch kein Konto?",
+    "signupLink": "Registrieren"
+  },
+  "LandingPage": {
+    "login": "Anmelden",
+    "signUp": "Registrieren",
+    "title": "Analysieren Sie mehrere CSVs mit Leichtigkeit",
+    "description": "Unser Tool ermöglicht es Ihnen, mehrere CSV-Dateien hochzuladen und sofort aggregierte Einblicke und Analysen zu erhalten.",
+    "getStarted": "Loslegen",
+    "keyFeatures": "Hauptmerkmale",
+    "powerfulTools": "Leistungsstarke CSV-Analysewerkzeuge",
+    "toolsDescription": "Unsere Plattform bietet eine Reihe von Werkzeugen, mit denen Sie aussagekräftige Erkenntnisse aus Ihren CSV-Daten gewinnen können.",
+    "comprehensiveAnalysis": "Umfassende Analyse",
+    "comprehensiveAnalysisDescription": "Erhalten Sie einen vollständigen Überblick über Ihre Daten, einschließlich deskriptiver Statistiken, Werteverteilungen und mehr.",
+    "jsonOutput": "JSON-Ausgabe",
+    "jsonOutputDescription": "Exportieren Sie die Analyseergebnisse in einem strukturierten JSON-Format zur einfachen Integration mit anderen Werkzeugen.",
+    "actionableInsights": "Handlungsorientierte Einblicke",
+    "actionableInsightsDescription": "Unser Tool identifiziert wichtige Trends und Muster in Ihren Daten, um Ihnen zu helfen, fundierte Entscheidungen zu treffen.",
+    "exampleOutput": "Beispiel für eine Analyseausgabe",
+    "footer": "© {year} Multi-CSV Analyzer. Alle Rechte vorbehalten."
+  },
+  "SignUpPage": {
+    "title": "Konto erstellen",
+    "emailLabel": "E-Mail",
+    "emailPlaceholder": "sie@beispiel.com",
+    "passwordLabel": "Passwort",
+    "submitButton": "Registrieren",
+    "loginText": "Haben Sie bereits ein Konto?",
+    "loginLink": "Anmelden"
+  },
+  "AdminDashboard": {
+    "title": "Admin-Dashboard",
+    "welcome": "Willkommen im Admin-Dashboard. Hier können Sie Ihre Anwendung verwalten."
+  },
+  "MultiCsvAnalyzer": {
+    "selectFilesError": "Bitte wählen Sie eine oder mehrere Dateien aus (.csv, .xlsx)",
+    "analysisFailedError": "Analyse fehlgeschlagen",
+    "filesClearedToast": "Dateien und Analyse gelöscht",
+    "analyzingButton": "Analysiere...",
+    "analyzeButton": "Dateien analysieren",
+    "cachedResultsText": "⚡ Analyseergebnisse aus dem Cache geladen.",
+    "comparisonTab": "Vergleich"
+  },
+  "ComparisonView": {
+    "noData": "Keine Vergleichsdaten verfügbar.",
+    "schemaComparisonTitle": "Schema-Vergleich",
+    "schemaComparisonDescription": "Gemeinsame und unterschiedliche Spalten in allen Dateien.",
+    "commonColumnsTitle": "Gemeinsame Spalten",
+    "differingColumnsTitle": "Unterschiedliche Spalten",
+    "statisticalComparisonTitle": "Statistischer Vergleich",
+    "statisticalComparisonDescription": "Mittelwert und Anzahl der unterschiedlichen Werte für gemeinsame Spalten."
+  },
+  "SingleFileView": {
+    "overviewTab": "Überblick",
+    "distributionsTab": "Verteilungen",
+    "correlationsTab": "Korrelationen",
+    "outliersTab": "Ausreißer",
+    "timeSeriesTab": "Zeitreihen",
+    "clusterTab": "Cluster",
+    "advancedPlotsTab": "Erweiterte Plots",
+    "fileInfoTitle": "Datei-Info",
+    "rows": "Zeilen",
+    "cols": "Spalten",
+    "completeness": "Vollständigkeit",
+    "columnTypesTitle": "Spaltentypen",
+    "columnStatisticsTitle": "Spaltenstatistiken",
+    "valueDistributionsTitle": "Werteverteilungen",
+    "outlierDetectionTitle": "Ausreißererkennung",
+    "timeSeriesAnalysisTitle": "Zeitreihenanalyse",
+    "clusterAnalysisTitle": "Clusteranalyse",
+    "violinPlotTitle": "Violin-Plots",
+    "pairPlotTitle": "Pair-Plots"
+  },
+  "Header": {
+    "title": "CSV-Analysator",
+    "subtitle": "CSV/Excel-Dateien vergleichen & analysieren"
+  },
+  "FileDropzone": {
+    "fileTooLargeError": "{fileName}: Datei zu groß ({fileSize} MB). Maximal sind {maxFileSize} MB.",
+    "invalidFileType": "{fileName}: Ungültiger Dateityp. Erlaubt sind: {accept}",
+    "dragAndDrop": "Dateien hierher ziehen oder klicken, um sie auszuwählen",
+    "acceptedFormats": "Akzeptierte Formate: {accept}",
+    "selectedFiles": "Ausgewählte Dateien"
+  }
+}

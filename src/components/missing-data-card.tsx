@@ -24,7 +24,7 @@ export function MissingDataCard({ title, completeness, rowsWithMostMissing, colu
         <CardTitle className="text-lg flex items-center justify-between">
           {title}
           <span className="text-sm font-normal">
-            Gesamtvollständigkeit: {completeness.toFixed(1)}%
+            Overall completeness: {completeness.toFixed(1)}%
           </span>
         </CardTitle>
       </CardHeader>
@@ -32,7 +32,7 @@ export function MissingDataCard({ title, completeness, rowsWithMostMissing, colu
         <div className="space-y-4">
           {/* Columns with missing data */}
           <div>
-            <h4 className="text-sm font-medium mb-2">Fehlende Werte pro Spalte:</h4>
+            <h4 className="text-sm font-medium mb-2">Missing values per column:</h4>
             <div className="space-y-2">
               {sortedColumns.map(col => col.percentage > 0 && (
                 <div key={col.name} className="space-y-1">
@@ -51,12 +51,12 @@ export function MissingDataCard({ title, completeness, rowsWithMostMissing, colu
           {/* Rows with most missing values */}
           {rowsWithMostMissing.length > 0 && (
             <div>
-              <h4 className="text-sm font-medium mb-2">Zeilen mit den meisten fehlenden Werten:</h4>
+              <h4 className="text-sm font-medium mb-2">Rows with the most missing values:</h4>
               <ul className="space-y-1 text-sm">
                 {rowsWithMostMissing.map(({ rowIndex, missingCount }) => (
                   <li key={rowIndex} className="flex justify-between">
-                    <span>Zeile {rowIndex + 1}</span>
-                    <span className="text-gray-500">{missingCount} fehlend</span>
+                    <span>Row {rowIndex + 1}</span>
+                    <span className="text-gray-500">{missingCount} missing</span>
                   </li>
                 ))}
               </ul>

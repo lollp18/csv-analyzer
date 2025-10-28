@@ -39,17 +39,17 @@ export function DiffCard({ title, items, color }: DiffCardProps) {
           {title} ({items.length})
         </CardTitle>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" aria-label={`Kopiere ${title}`} onClick={handleCopy}>
-            <Copy className="mr-2" /> Kopieren
+          <Button size="sm" variant="ghost" aria-label={`Copy ${title}`} onClick={handleCopy}>
+            <Copy className="mr-2" /> Copy
           </Button>
-          <Button size="sm" variant="ghost" aria-label={`Download ${title} als CSV`} onClick={handleDownload}>
+          <Button size="sm" variant="ghost" aria-label={`Download ${title} as CSV`} onClick={handleDownload}>
             <Download className="mr-2" /> CSV
           </Button>
         </div>
       </CardHeader>
       <CardContent>
         {items.length === 0 ? (
-          <div className="text-sm text-gray-500">Keine Einträge</div>
+          <div className="text-sm text-gray-500">No entries</div>
         ) : (
           <ScrollArea className="h-[200px]">
             <table className="min-w-full border-collapse text-sm">

@@ -1,13 +1,17 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
-import Redis from "ioredis";
-import crypto from "crypto";
+import Sentiment from 'sentiment';
+import prisma from '../../../lib/prisma';
+import { kmeans } from 'ml-kmeans';
 
+export const dynamic = "force-dynamic"
 export const runtime = "nodejs";
 
 // Types
 type FileData = {
+  name: string;
   headers: string[];
   rows: string[][];
 };
@@ -16,19 +20,31 @@ type Stats = {
   min: number;
   max: number;
   mean: number;
+  median: number;
+  q1: number;
+  q3: number;
 };
 
 type MissingStats = {
   count: number;
   percentage: number;
-  topMissingRows: { rowIndex: number; missingCount: number }[];
 };
+
+type TextStats = {
+    avgLength: number;
+    avgWords: number;
+    sentiment: {
+        score: number;
+        label: string;
+    }
+}
 
 type ColumnStats = Stats & {
   missing: MissingStats;
   distinct: number;
   topValues: { value: string; count: number }[];
   histogram?: { bin: number; count: number }[];
+  textStats?: TextStats;
 };
 
 type CorrelationPair = {
@@ -57,535 +73,382 @@ type ColumnOutliers = {
   };
 };
 
-type AnalysisResult = {
-  fileA: { 
-    rows: number; 
-    cols: number;
-    completeness: number; // overall file completeness score (0-100)
-    rowsWithMostMissing: { rowIndex: number; missingCount: number }[];
-  };
-  fileB: { 
-    rows: number; 
-    cols: number;
-    completeness: number;
-    rowsWithMostMissing: { rowIndex: number; missingCount: number }[];
-  };
-  diff: { added: string[]; removed: string[] };
-  diffCSV: string;
-  statsA: Record<string, ColumnStats>;
-  statsB: Record<string, ColumnStats>;
-  columnTypesA: Record<string, string>;
-  columnTypesB: Record<string, string>;
-  dateColumns: string[];
-  numericColumns: string[];
-  correlations: {
-    pearson: CorrelationPair[];
-    spearman?: CorrelationPair[];
-    matrix: number[][]; // correlation matrix for heatmap
-    columnOrder: string[]; // column names in order of matrix
-  };
-  outliers: {
-    fileA: ColumnOutliers[];
-    fileB: ColumnOutliers[];
-  };
-  seriesData: Array<{
-    column: string;
-    data: Array<{ date: string; value: number; column: string }>;
-    trend?: {
-      movingAverage: number[];
-      anomalies: { index: number; zscore: number }[];
-      seasonality?: 'daily' | 'weekly' | 'monthly' | 'yearly' | null;
-    };
-  }>;
-  duplicates?: {
-    exact: { count: number; groups: number[][]; }; // groups of row indices
-    fuzzy?: { 
-      count: number;
-      pairs: Array<{ 
-        rows: [number, number];
-        similarity: number;
-        diffFields: string[];
-      }>;
-    };
-  };
-  cached: boolean;
+type DuplicateInfo = {
+    count: number;
+    percentage: number;
+}
+
+type ClusterPoint = {
+    [key: string]: number;
+    cluster: number;
 };
 
-// Configure Redis with retries and error handling
-const redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379", {
-  maxRetriesPerRequest: 3,
-  retryStrategy(times) {
-    if (times > 3) {
-      console.warn('Redis connection failed, proceeding without cache');
-      return null; // Stop retrying
+type ClusterResult = {
+    k: number;
+    columnOrder: string[];
+    points: ClusterPoint[];
+    centroids: number[][];
+};
+
+type SingleFileAnalysis = {
+  name: string;
+  rows: number;
+  cols: number;
+  completeness: number;
+  duplicates: DuplicateInfo;
+  columnTypes: Record<string, string>;
+  stats: Record<string, ColumnStats>;
+  numericColumns: string[];
+  dateColumns: string[];
+  correlations: {
+    pearson: CorrelationPair[];
+    matrix: number[][];
+    columnOrder: string[];
+  };
+  outliers: ColumnOutliers[];
+  seriesData: Array<{
+    column: string;
+    data: Array<{ date: string; value: number }>;
+  }>;
+  clusterAnalysis: ClusterResult | null;
+  sampleRows: string[][];
+};
+
+type AnalysisResult = {
+  files: SingleFileAnalysis[];
+  comparison: {
+    commonColumns: string[];
+    differingColumns: Record<string, string[]>; 
+    statisticalComparison: Record<string, Record<string, number>>;
+  };
+};
+
+const SAMPLE_SIZE = 500; 
+
+// --- Analysis Helper Functions ---
+
+function computeClusters(
+  numericColumns: string[],
+  rows: string[][],
+  headers: string[],
+  k: number = 3
+): ClusterResult | null {
+  if (numericColumns.length < 2) return null;
+
+  const numericIndices = numericColumns.map(col => headers.indexOf(col));
+  const data = rows.map(row =>
+    numericIndices.map(index => parseFloat(row[index]))
+  ).filter(point => point.every(val => !isNaN(val)));
+
+  if (data.length < k) return null;
+
+  const mins = Array(numericColumns.length).fill(Infinity);
+  const maxs = Array(numericColumns.length).fill(-Infinity);
+
+  for (const point of data) {
+    for (let i = 0; i < point.length; i++) {
+      if (point[i] < mins[i]) mins[i] = point[i];
+      if (point[i] > maxs[i]) maxs[i] = point[i];
     }
-    return Math.min(times * 50, 2000); // Exponential backoff
   }
-});
 
-redis.on('error', (err) => {
-  console.warn('Redis error:', err);
-  // Continue without cache
-});
+  const ranges = maxs.map((max, i) => max - mins[i]);
+  const normalizedData = data.map(point =>
+    point.map((val, i) => (ranges[i] > 0 ? (val - mins[i]) / ranges[i] : 0))
+  );
 
-// Helper functions
+  const ans = kmeans(normalizedData, k, { seed: 1234 });
+
+  const points: ClusterPoint[] = data.map((originalPoint, index) => {
+    const pointObject: ClusterPoint = { cluster: ans.clusters[index] };
+    numericColumns.forEach((colName, i) => {
+        pointObject[colName] = originalPoint[i];
+    });
+    return pointObject;
+  });
+
+  const centroids = ans.centroids.map(centroid =>
+      centroid.map((val, i) => (ranges[i] > 0 ? val * ranges[i] + mins[i] : mins[i]))
+  );
+
+  return {
+    k,
+    columnOrder: numericColumns,
+    points,
+    centroids
+  };
+}
+
+function analyzeSentiment(texts: string[]): { score: number; label: string } {
+    const sentiment = new Sentiment();
+    let totalScore = 0;
+    const sampleSize = Math.min(texts.length, 200);
+    if (sampleSize === 0) return { score: 0, label: 'Neutral' };
+
+    for (let i = 0; i < sampleSize; i++) {
+        totalScore += sentiment.analyze(texts[i]).comparative;
+    }
+
+    const avgScore = totalScore / sampleSize;
+    let label = 'Neutral';
+    if (avgScore > 0.1) label = 'Positive';
+    else if (avgScore < -0.1) label = 'Negative';
+
+    return { score: avgScore, label };
+}
+
+function findDuplicates(rows: string[][]): DuplicateInfo {
+    if (rows.length === 0) return { count: 0, percentage: 0 };
+    const rowStrings = new Set<string>();
+    let duplicateCount = 0;
+    for (const row of rows) {
+        const rowStr = JSON.stringify(row);
+        if (rowStrings.has(rowStr)) {
+            duplicateCount++;
+        } else {
+            rowStrings.add(rowStr);
+        }
+    }
+    return {
+        count: duplicateCount,
+        percentage: (duplicateCount / rows.length) * 100
+    };
+}
+
 function detectOutliers(headers: string[], rows: string[][], numericColumns: string[]): ColumnOutliers[] {
   const outliers: ColumnOutliers[] = [];
-
   numericColumns.forEach(col => {
     const idx = headers.indexOf(col);
     const values = rows.map(r => parseFloat(r[idx])).filter(n => !isNaN(n));
-    
-    if (values.length < 4) return; // Need enough data points
+    if (values.length < 10) return;
 
-    // Calculate basic stats
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
-    const stdDev = Math.sqrt(
-      values.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / values.length
-    );
-
-    // Calculate quartiles
     const sorted = [...values].sort((a, b) => a - b);
     const q1 = sorted[Math.floor(sorted.length * 0.25)];
     const q3 = sorted[Math.floor(sorted.length * 0.75)];
     const iqr = q3 - q1;
-    const iqrThreshold = 1.5 * iqr;
+    const lowerBound = q1 - 1.5 * iqr;
+    const upperBound = q3 + 1.5 * iqr;
+    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    const stdDev = Math.sqrt(values.map(x => Math.pow(x - mean, 2)).reduce((a, b) => a + b) / values.length);
 
-    // Find outliers
     const columnOutliers: OutlierInfo[] = [];
-    values.forEach((value, i) => {
-      const zscore = Math.abs((value - mean) / stdDev);
-      const isIQROutlier = value < (q1 - iqrThreshold) || value > (q3 + iqrThreshold);
-      
-      if (zscore > 3 || isIQROutlier) {
-        columnOutliers.push({
-          rowIndex: i,
-          value,
-          zscore,
-          isIQROutlier
-        });
+    values.forEach((value, rowIndex) => {
+      const zscore = stdDev === 0 ? 0 : (value - mean) / stdDev;
+      const isIQROutlier = value < lowerBound || value > upperBound;
+      if (Math.abs(zscore) > 3 || isIQROutlier) {
+        columnOutliers.push({ rowIndex, value, zscore: zscore, isIQROutlier });
       }
     });
 
     if (columnOutliers.length > 0) {
       outliers.push({
         column: col,
-        outliers: columnOutliers.sort((a, b) => Math.abs(b.zscore) - Math.abs(a.zscore)),
-        stats: {
-          mean,
-          stdDev,
-          q1,
-          q3,
-          iqr,
-          totalOutliers: columnOutliers.length
-        }
+        outliers: columnOutliers.slice(0, 20), 
+        stats: { mean, stdDev, q1, q3, iqr, totalOutliers: columnOutliers.length }
       });
     }
   });
-
   return outliers;
 }
 
 function detectType(values: string[]): string {
-  let numeric = 0, date = 0, total = values.length;
-  for (const v of values) {
-    if (!v) continue;
-    if (!isNaN(Number(v))) numeric++;
-    else if (!isNaN(Date.parse(v))) date++;
-  }
-  if (numeric / total > 0.8) return "number";
-  if (date / total > 0.8) return "date";
-  return "string";
+    const cleanValues = values.filter(v => v !== null && v !== undefined && v.trim() !== '');
+    if (cleanValues.length === 0) return 'empty';
+    const numericCount = cleanValues.filter(v => !isNaN(Number(v)) && v.trim() !== '').length;
+    const dateCount = cleanValues.filter(v => !isNaN(new Date(v).getTime())).length;
+    const avgWords = cleanValues.reduce((sum, v) => sum + v.split(/\s+/).filter(Boolean).length, 0) / cleanValues.length;
+
+    if (numericCount / cleanValues.length > 0.8) return "number";
+    if (dateCount / cleanValues.length > 0.8) return "date";
+    if (avgWords > 3) return "text";
+    return "string";
 }
 
-function computeStats(headers: string[], rows: string[][]): Record<string, ColumnStats> {
+function computeStats(headers: string[], rows: string[][], columnTypes: Record<string, string>): Record<string, ColumnStats> {
   const stats: Record<string, ColumnStats> = {};
-  
   headers.forEach((h, i) => {
-    // Get column values
     const values = rows.map(r => r[i]);
     const nonEmpty = values.filter(v => v !== null && v !== undefined && v !== '');
-    
-    // Missing data analysis
     const missingCount = values.length - nonEmpty.length;
-    const missingPercentage = (missingCount / values.length) * 100;
-    
-    // Find rows with most missing values
-    const rowsWithMissing = values
-      .map((v, idx) => ({ rowIndex: idx, isEmpty: !v }))
-      .filter(x => x.isEmpty)
-      .slice(0, 5); // top 5 rows
-    
-    // Numeric stats
     const nums = nonEmpty.map(v => parseFloat(v)).filter(n => !isNaN(n));
-    
-    // Value distribution
     const valueCounts = new Map<string, number>();
-    nonEmpty.forEach(v => {
-      valueCounts.set(v, (valueCounts.get(v) || 0) + 1);
-    });
-    
-    const topValues = Array.from(valueCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 10)
-      .map(([value, count]) => ({ value, count }));
+    nonEmpty.forEach(v => valueCounts.set(v, (valueCounts.get(v) || 0) + 1));
 
-    const distinctCount = valueCounts.size;
-    
-    // For numeric columns, compute histogram
-    let histogram: { bin: number; count: number }[] | undefined;
-    if (nums.length > 0) {
-      const binCount = Math.min(20, Math.ceil(Math.sqrt(nums.length)));
-      const binWidth = (Math.max(...nums) - Math.min(...nums)) / binCount;
-      
-      histogram = Array(binCount).fill(0).map((_, i) => {
-        const binStart = Math.min(...nums) + (i * binWidth);
-        const count = nums.filter(n => n >= binStart && n < (binStart + binWidth)).length;
-        return { bin: binStart, count };
-      });
+    let histogram: { bin: number, count: number }[] | undefined;
+    let textStats: TextStats | undefined;
+    let q1 = 0, q3 = 0, median = 0, min = 0, max = 0, mean = 0;
+
+    if (columnTypes[h] === 'number' && nums.length > 0) {
+        const sorted = [...nums].sort((a, b) => a - b);
+        min = sorted[0];
+        max = sorted[sorted.length - 1];
+        mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+        q1 = sorted[Math.floor(sorted.length * 0.25)];
+        median = sorted[Math.floor(sorted.length * 0.5)];
+        q3 = sorted[Math.floor(sorted.length * 0.75)];
+
+        if (nums.length > 10) {
+            const binCount = 20;
+            const binWidth = (max - min) / binCount;
+            histogram = Array(binCount).fill(0).map((_, j) => {
+                const binStart = min + j * binWidth;
+                const binEnd = binStart + binWidth;
+                const count = nums.filter(n => n >= binStart && (j === binCount - 1 ? n <= binEnd : n < binEnd)).length;
+                return { bin: binStart, count };
+            });
+        }
+    } else if (columnTypes[h] === 'text' && nonEmpty.length > 0) {
+        const totalLength = nonEmpty.reduce((sum, v) => sum + v.length, 0);
+        const totalWords = nonEmpty.reduce((sum, v) => sum + v.split(/\s+/).filter(Boolean).length, 0);
+        textStats = {
+            avgLength: totalLength / nonEmpty.length,
+            avgWords: totalWords / nonEmpty.length,
+            sentiment: analyzeSentiment(nonEmpty)
+        };
     }
-    
+
     stats[h] = {
-      min: nums.length > 0 ? Math.min(...nums) : 0,
-      max: nums.length > 0 ? Math.max(...nums) : 0,
-      mean: nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0,
+      min, max, mean, median, q1, q3,
       missing: {
         count: missingCount,
-        percentage: missingPercentage,
-        topMissingRows: rowsWithMissing
+        percentage: (missingCount / (values.length || 1)) * 100,
       },
-      distinct: distinctCount,
-      topValues,
-      ...(histogram ? { histogram } : {})
+      distinct: valueCounts.size,
+      topValues: Array.from(valueCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([value, count]) => ({ value, count })),
+      histogram,
+      textStats
     };
   });
-  
   return stats;
 }
 
-function computeCorrelations(headers: string[], rows: string[][], numericColumns: string[]): {
-  pearson: CorrelationPair[];
-  matrix: number[][];
-  columnOrder: string[];
-} {
-  // Only correlate numeric columns
+function pearsonCorrelation(x: number[], y: number[]): number {
+    const n = x.length;
+    if (n === 0) return 0;
+    const sumX = x.reduce((a, b) => a + b, 0);
+    const sumY = y.reduce((a, b) => a + b, 0);
+    const sumXY = x.reduce((s, val, i) => s + val * y[i], 0);
+    const sumX2 = x.reduce((s, val) => s + val * val, 0);
+    const sumY2 = y.reduce((s, val) => s + val * val, 0);
+    const numerator = n * sumXY - sumX * sumY;
+    const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+    return denominator === 0 ? 0 : numerator / denominator;
+}
+
+function computeCorrelations(headers: string[], rows: string[][], numericColumns: string[]): { pearson: CorrelationPair[], matrix: number[][], columnOrder: string[] } {
   const numericIndices = numericColumns.map(col => headers.indexOf(col));
-  const matrix: number[][] = [];
+  const matrix: number[][] = Array(numericColumns.length).fill(0).map(() => Array(numericColumns.length).fill(0));
   const correlations: CorrelationPair[] = [];
 
-  // Helper to compute Pearson correlation
-  function pearsonCorrelation(x: number[], y: number[]): number {
-    const n = x.length;
-    const sum_x = x.reduce((a, b) => a + b, 0);
-    const sum_y = y.reduce((a, b) => a + b, 0);
-    const sum_xy = x.reduce((a, b, i) => a + b * y[i], 0);
-    const sum_x2 = x.reduce((a, b) => a + b * b, 0);
-    const sum_y2 = y.reduce((a, b) => a + b * b, 0);
-
-    const numerator = n * sum_xy - sum_x * sum_y;
-    const denominator = Math.sqrt((n * sum_x2 - sum_x * sum_x) * (n * sum_y2 - sum_y * sum_y));
-    
-    return denominator === 0 ? 0 : numerator / denominator;
-  }
-
-  // Compute correlation matrix
   for (let i = 0; i < numericColumns.length; i++) {
-    matrix[i] = [];
-    const colI = numericIndices[i];
-    const valuesI = rows.map(r => parseFloat(r[colI])).filter(n => !isNaN(n));
-
-    for (let j = 0; j < numericColumns.length; j++) {
+    for (let j = i; j < numericColumns.length; j++) {
+      const colI = numericIndices[i];
       const colJ = numericIndices[j];
-      const valuesJ = rows.map(r => parseFloat(r[colJ])).filter(n => !isNaN(n));
-      
-      // Only compute if we have matching non-NaN values
-      const pairs = valuesI.map((v, idx) => [v, valuesJ[idx]])
-        .filter(([a, b]) => !isNaN(a) && !isNaN(b));
-      
-      if (pairs.length > 0) {
-        const correlation = pearsonCorrelation(
-          pairs.map(p => p[0]),
-          pairs.map(p => p[1])
-        );
-        matrix[i][j] = correlation;
-
-        // Store high correlations (|r| > 0.8) for pairs
-        if (i < j && Math.abs(correlation) > 0.8) {
-          correlations.push({
-            columns: [numericColumns[i], numericColumns[j]],
-            correlation,
-            type: 'pearson'
-          });
-        }
-      } else {
-        matrix[i][j] = 0;
+      const pairs = rows.map(r => [parseFloat(r[colI]), parseFloat(r[colJ])]).filter(([v1, v2]) => !isNaN(v1) && !isNaN(v2));
+      if (pairs.length < 2) {
+          matrix[i][j] = matrix[j][i] = 0;
+          continue;
+      }
+      const x = pairs.map(p => p[0]);
+      const y = pairs.map(p => p[1]);
+      const corr = pearsonCorrelation(x, y);
+      matrix[i][j] = matrix[j][i] = corr;
+      if (i !== j && Math.abs(corr) > 0.7) {
+        correlations.push({ columns: [numericColumns[i], numericColumns[j]], correlation: corr, type: 'pearson' });
       }
     }
   }
-
-  return {
-    pearson: correlations.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation)),
-    matrix,
-    columnOrder: numericColumns
-  };
+  return { pearson: correlations.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation)), matrix, columnOrder: numericColumns };
 }
 
-function detectColumnTypes(headers: string[], rows: string[][]): Record<string, string> {
-  const types: Record<string, string> = {};
-  headers.forEach((h, i) => {
-    const colVals = rows.map((r) => r[i]);
-    types[h] = detectType(colVals);
-  });
-  return types;
-}
-
-function diffRows(a: string[][], b: string[][]): { added: string[]; removed: string[] } {
-  const aSet = new Set(a.map((r) => r.join(",")));
-  const bSet = new Set(b.map((r) => r.join(",")));
-  const added = [...bSet].filter((r) => !aSet.has(r));
-  const removed = [...aSet].filter((r) => !bSet.has(r));
-  return { added, removed };
-}
-
-function diffToCSV(added: string[], removed: string[]): string {
-  let csv = "ChangeType,Row\n";
-  added.forEach((r) => (csv += `Added,"${r}"\n`));
-  removed.forEach((r) => (csv += `Removed,"${r}"\n`));
-  return csv;
-}
 
 async function parseFile(file: File): Promise<FileData> {
-  const name = file.name.toLowerCase();
   const buf = await file.arrayBuffer();
-
-  try {
-    if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
-      const workbook = XLSX.read(buf, { type: "array" });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const data: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
-      const [headers, ...rows] = data;
-      return { headers: headers as string[], rows: rows as string[][] };
-    } else {
-      const str = new TextDecoder().decode(buf);
-      const parsed = Papa.parse<string[]>(str.trim(), { skipEmptyLines: true });
-      const [headers, ...rows] = parsed.data;
-      return { headers, rows };
-    }
-  } catch (err) {
-    throw new Error(`Fehler beim Parsen der Datei ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+    const workbook = XLSX.read(buf, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const data: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+    return { name: file.name, headers: data[0] as string[], rows: data.slice(1) as string[][] };
+  } else {
+    const str = new TextDecoder().decode(buf);
+    const parsed = Papa.parse<string[]>(str.trim(), { skipEmptyLines: true });
+    return { name: file.name, headers: parsed.data[0], rows: parsed.data.slice(1) };
   }
 }
 
-function makeKey(fileA: File, fileB: File): string {
-  const hash = crypto.createHash("md5");
-  hash.update(fileA.name + fileA.size + fileB.name + fileB.size);
-  return "csvcache:" + hash.digest("hex");
-}
-
-
+// --- Main POST Handler ---
 
 export async function POST(req: NextRequest) {
-  console.log('API /api/analyze POST received');
   try {
     const form = await req.formData();
-    const fileAData = form.get("fileA");
-    const fileBData = form.get("fileB");
-    
-    if (!fileAData || !fileBData || !(fileAData instanceof File) || !(fileBData instanceof File)) {
-      return NextResponse.json(
-        { error: "Fehlende oder ungültige Dateien" },
-        { status: 400 }
-      );
+    const files = form.getAll("files") as File[];
+
+    if (!files || files.length === 0) {
+      return NextResponse.json({ error: "No files provided" }, { status: 400 });
     }
     
-    // Validate file types
-    const validTypes = [".csv", ".xlsx", ".xls"];
-    const fileAExt = "." + fileAData.name.split(".").pop()?.toLowerCase();
-    const fileBExt = "." + fileBData.name.split(".").pop()?.toLowerCase();
-    
-    if (!validTypes.includes(fileAExt || "") || !validTypes.includes(fileBExt || "")) {
-      return NextResponse.json(
-        { error: "Ungültiger Dateityp. Erlaubt sind: CSV, XLSX, XLS" },
-        { status: 400 }
-      );
-    }
-    
-    let useCache = true;
-    try {
-      // Check cache
-      const cacheKey = makeKey(fileAData, fileBData);
-      const cached = await Promise.race([
-        redis.get(cacheKey),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Redis timeout')), 1000))
-      ]);
+    const parsedFiles = await Promise.all(files.map(parseFile));
+
+    const analysisPromises = parsedFiles.map(async (file) => {
+      const { name, headers, rows } = file;
+      if (!headers || headers.length === 0) throw new Error(`File ${name} is empty or has no headers.`);
       
-      if (cached) {
-        try {
-          const parsedCache = JSON.parse(cached) as AnalysisResult;
-          return NextResponse.json(parsedCache);
-        } catch (e) {
-          console.warn("Cache parse error:", e);
-          // Continue with fresh analysis
-        }
+      const columnTypes = Object.fromEntries(headers.map((h, i) => [h, detectType(rows.map(r => r[i]))]));
+      const numericColumns = headers.filter(h => columnTypes[h] === 'number');
+      const dateColumns = headers.filter(h => columnTypes[h] === 'date');
+      
+      const stats = computeStats(headers, rows, columnTypes);
+      const duplicates = findDuplicates(rows);
+      const completeness = 100 * (1 - Object.values(stats).reduce((sum, s) => sum + s.missing.count, 0) / (rows.length * headers.length || 1));
+      const correlations = computeCorrelations(headers, rows, numericColumns);
+      const outliers = detectOutliers(headers, rows, numericColumns);
+      const clusterAnalysis = computeClusters(numericColumns, rows, headers, 3);
+      const sampleRows = rows.slice(0, SAMPLE_SIZE); 
+      
+      const seriesData: SingleFileAnalysis['seriesData'] = [];
+      if (dateColumns.length > 0 && numericColumns.length > 0) {
+          const dateIdx = headers.indexOf(dateColumns[0]);
+          numericColumns.forEach(col => {
+              const colIdx = headers.indexOf(col);
+              const points = rows.map(r => ({ date: r[dateIdx], value: parseFloat(r[colIdx])}))
+                                .filter(p => !isNaN(p.value) && !isNaN(new Date(p.date).getTime()));
+              if(points.length > 1) seriesData.push({ column: col, data: points });
+          });
       }
-    } catch (e) {
-      console.warn("Cache access error:", e);
-      useCache = false;
-      // Continue without cache
-    }
 
-    // Process files
-    console.log(`Processing files: A='${fileAData.name}' (${fileAData.size} bytes), B='${fileBData.name}' (${fileBData.size} bytes)`);
-    let headersA, rowsA, headersB, rowsB;
-    try {
-      const parsedA = await parseFile(fileAData);
-      headersA = parsedA.headers;
-      rowsA = parsedA.rows;
-      console.log(`Parsed file A: headers=${headersA.length}, rows=${rowsA.length}`);
-    } catch (e) {
-      console.error(`Error parsing file A (${fileAData.name}):`, e);
-      throw e;
-    }
+      return { name, rows: rows.length, cols: headers.length, completeness, duplicates, columnTypes, stats, numericColumns, dateColumns, correlations, outliers, seriesData, clusterAnalysis, sampleRows };
+    });
 
-    try {
-      const parsedB = await parseFile(fileBData);
-      headersB = parsedB.headers;
-      rowsB = parsedB.rows;
-      console.log(`Parsed file B: headers=${headersB.length}, rows=${rowsB.length}`);
-    } catch (e) {
-      console.error(`Error parsing file B (${fileBData.name}):`, e);
-      throw e;
-    }
-
-    if (!headersA.length || !headersB.length) {
-      throw new Error("Leere oder ungültige Datei-Struktur");
-    }
-
-    const diff = diffRows(rowsA, rowsB);
-    const columnTypesA = detectColumnTypes(headersA, rowsA);
-    const columnTypesB = detectColumnTypes(headersB, rowsB);
-    const dateColumns = headersA.filter((h) => columnTypesA[h] === "date");
-    const numericColumns = headersA.filter((h) => columnTypesA[h] === "number");
-
-    // Enhanced statistics with missing data
-    const statsA = computeStats(headersA, rowsA);
-    const statsB = computeStats(headersB, rowsB);
-
-    // Compute overall completeness scores
-    const fileACompleteness = 100 * (1 - Object.values(statsA)
-      .reduce((sum, s) => sum + s.missing.count, 0) / (rowsA.length * headersA.length));
-    const fileBCompleteness = 100 * (1 - Object.values(statsB)
-      .reduce((sum, s) => sum + s.missing.count, 0) / (rowsB.length * headersB.length));
-
-    // Get rows with most missing values
-    const getMissingByRow = (rows: string[][]) => {
-      return rows.map((row, idx) => ({
-        rowIndex: idx,
-        missingCount: row.filter(cell => !cell).length
-      }))
-      .sort((a, b) => b.missingCount - a.missingCount)
-      .slice(0, 5);
-    };
-
-    // Compute correlations for numeric columns
-    const correlations = computeCorrelations(headersA, rowsA, numericColumns);
-
-    // Detect outliers
-    const outliersA = detectOutliers(headersA, rowsA, numericColumns);
-    const outliersB = detectOutliers(headersB, rowsB, numericColumns);
-
-    // Zeitreihen-Daten generieren
-    const seriesData: AnalysisResult["seriesData"] = [];
+    const individualAnalyses = await Promise.all(analysisPromises);
     
-    if (dateColumns.length > 0 && numericColumns.length > 0) {
-      const dateIdx = headersA.indexOf(dateColumns[0]);
-      numericColumns.forEach((col) => {
-        const colIdx = headersA.indexOf(col);
-        const points = rowsA
-          .filter((r) => {
-            const dateValid = !isNaN(Date.parse(r[dateIdx]));
-            const numValid = !isNaN(Number(r[colIdx]));
-            return dateValid && numValid && r[dateIdx] && r[colIdx];
-          })
-          .map((r) => ({
-            date: new Date(r[dateIdx]).toISOString(),
-            value: Number(r[colIdx]),
-            column: col
-          }));
-        
-        if (points.length > 0) {
-          seriesData.push({ column: col, data: points });
-        }
-      });
-    }
+    // --- Comparison Logic ---
+    const allColumns = new Set(individualAnalyses.flatMap(a => Object.keys(a.columnTypes)));
+    const commonColumns = [...allColumns].filter(col => individualAnalyses.every(a => Object.keys(a.columnTypes).includes(col)));
+    const differingColumns = Object.fromEntries(individualAnalyses.map(a => [a.name, Object.keys(a.columnTypes).filter(c => !commonColumns.includes(c))]));
+
+    const statisticalComparison: AnalysisResult['comparison']['statisticalComparison'] = {};
+    commonColumns.forEach(col => {
+        statisticalComparison[col] = {};
+        individualAnalyses.forEach(a => {
+            if(a.stats[col]) {
+                statisticalComparison[col][`${a.name}_mean`] = a.stats[col].mean;
+                statisticalComparison[col][`${a.name}_distinct`] = a.stats[col].distinct;
+            }
+        });
+    });
 
     const result: AnalysisResult = {
-      fileA: { 
-        rows: rowsA.length, 
-        cols: headersA.length,
-        completeness: fileACompleteness,
-        rowsWithMostMissing: getMissingByRow(rowsA)
-      },
-      fileB: { 
-        rows: rowsB.length, 
-        cols: headersB.length,
-        completeness: fileBCompleteness,
-        rowsWithMostMissing: getMissingByRow(rowsB)
-      },
-      diff,
-      diffCSV: diffToCSV(diff.added, diff.removed),
-      statsA,
-      statsB,
-      columnTypesA,
-      columnTypesB,
-      dateColumns,
-      numericColumns,
-      correlations,
-      outliers: {
-        fileA: outliersA,
-        fileB: outliersB
-      },
-      seriesData,
-      cached: false
+      files: individualAnalyses,
+      comparison: { commonColumns, differingColumns, statisticalComparison },
     };
 
-    // Cache the result if Redis is working
-    if (useCache) {
-      try {
-        const cacheKey = makeKey(fileAData, fileBData);
-        await Promise.race([
-          redis.setex(cacheKey, 3600, JSON.stringify({ ...result, cached: true })),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Redis write timeout')), 1000))
-        ]);
-      } catch (e) {
-        console.warn("Cache write error:", e);
-        // Continue even if caching fails
-      }
-    }
-
     return NextResponse.json(result);
-    
+
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : String(err);
-    console.error("API Error:", {
-      message: errorMessage,
-      stack: err instanceof Error ? err.stack : undefined,
-      type: err instanceof Error ? err.constructor.name : typeof err
-    });
-    
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    console.error("API Error:", err);
+    return NextResponse.json({ error: errorMessage }, { status: 500 });
   }
 }
 
-export async function GET() {
-  // simple healthcheck to verify the route is reachable from the client
-  try {
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    console.error('Healthcheck error', err);
-    return NextResponse.json({ ok: false, error: String(err) }, { status: 500 });
-  }
-}

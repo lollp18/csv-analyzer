@@ -1,110 +1,97 @@
 "use client";
 
-import { useForm } from "react-hook-form";
-import { yupResolver } from "@hookform/resolvers/yup";
-import * as yup from "yup";
-import { useRef } from "react";
+import Link from "next/link";
+import { useState } from "react";
+import { signIn } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
-// ✅ Validierungsschema mit Yup
-const LoginSchema = yup.object().shape({
-  username: yup.string().required("Username is required"),
-  password: yup.string().required("Password is required"),
-});
+export default function Login() {
+  const [email, setEmail] = useState("lorenzo123696@gmail.com");
+  const [password, setPassword] = useState("lorenzo13");
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
 
-function Login() {
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({
-    resolver: yupResolver(LoginSchema),
-  });
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
 
-  const formRef = useRef(null);
+    const result = await signIn("credentials", {
+      redirect: false,
+      email,
+      password,
+    });
 
-  const onSubmit = async (data) => {
-    console.log("Form submitted:", data);
-    // hier kannst du deine Login-Logik oder API-Aufruf einfügen
+    if (result?.error) {
+      setError("Invalid email or password");
+    } else {
+      router.push("/csvanalyzer");
+    }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-100">
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        ref={formRef}
-        className="bg-white p-8 rounded-2xl shadow-lg w-full max-w-sm"
-      >
-        <h2 className="text-2xl font-bold mb-6 text-center text-gray-800">
-          Login
-        </h2>
-
-        {/* Username */}
-        <div className="mb-4">
-          <label
-            htmlFor="username"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Username
-          </label>
-          <input
-            type="text"
-            id="username"
-            {...register("username")}
-            className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              errors.username ? "border-red-500" : "border-gray-300"
-            }`}
-          />
-          {errors.username && (
-            <p className="text-red-500 text-sm mt-1">
-              {errors.username.message}
-            </p>
-          )}
-        </div>
-
-        {/* Password */}
-        <div className="mb-6">
-          <label
-            htmlFor="password"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Password
-          </label>
-          <input
-            type="password"
-            id="password"
-            {...register("password")}
-            className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              errors.password ? "border-red-500" : "border-gray-300"
-            }`}
-          />
-          {errors.password && (
-            <p className="text-red-500 text-sm mt-1">
-              {errors.password.message}
-            </p>
-          )}
-        </div>
-
-        {/* Submit Button */}
-        <button
-          type="submit"
-          className="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition-colors"
-        >
-          Login
-        </button>
-
-        {/* Optional: Footer */}
-        <p className="text-center text-sm text-gray-500 mt-4">
-          Noch keinen Account?{" "}
-          <a
-            href="#"
-            className="text-blue-600 hover:text-blue-800 font-medium"
-          >
-            Registrieren
-          </a>
-        </p>
-      </form>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 dark:bg-gray-900">
+      <Card className="mx-auto max-w-sm">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl font-bold">Anmelden</CardTitle>
+          <CardDescription>
+            Geben Sie Ihre E-Mail-Adresse ein, um sich bei Ihrem Konto anzumelden.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="email">E-Mail</Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="m@beispiel.de"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <div className="flex items-center">
+                <Label htmlFor="password">Passwort</Label>
+                <Link
+                  href="#"
+                  className="ml-auto inline-block text-sm underline"
+                  prefetch={false}
+                >
+                  Passwort vergessen?
+                </Link>
+              </div>
+              <Input
+                id="password"
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {error && <p className="text-red-500 text-sm">{error}</p>}
+            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white">
+              Anmelden
+            </Button>
+          </form>
+          <div className="mt-4 text-center text-sm">
+            Noch kein Konto?
+            <Link href="/signup" className="underline" prefetch={false}>
+              Registrieren
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
-
-export default Login;

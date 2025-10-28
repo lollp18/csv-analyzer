@@ -1,0 +1,92 @@
+{
+  "LoginPage": {
+    "title": "Log in to your Account",
+    "emailLabel": "Email",
+    "emailPlaceholder": "you@example.com",
+    "passwordLabel": "Password",
+    "submitButton": "Log In",
+    "signupText": "Don't have an account?",
+    "signupLink": "Sign up"
+  },
+  "LandingPage": {
+    "login": "Login",
+    "signUp": "Sign Up",
+    "title": "Analyze Multiple CSVs with Ease",
+    "description": "Our tool allows you to upload multiple CSV files and get instant aggregated insights and analysis.",
+    "getStarted": "Get Started",
+    "keyFeatures": "Key Features",
+    "powerfulTools": "Powerful CSV Analysis Tools",
+    "toolsDescription": "Our platform provides a suite of tools to help you extract meaningful insights from your CSV data.",
+    "comprehensiveAnalysis": "Comprehensive Analysis",
+    "comprehensiveAnalysisDescription": "Get a complete overview of your data, including descriptive statistics, value distributions, and more.",
+    "jsonOutput": "JSON Output",
+    "jsonOutputDescription": "Export the analysis results in a structured JSON format for easy integration with other tools.",
+    "actionableInsights": "Actionable Insights",
+    "actionableInsightsDescription": "Our tool identifies key trends and patterns in your data to help you make informed decisions.",
+    "exampleOutput": "Example Analysis Output",
+    "footer": "© {year} Multi-CSV Analyzer. All rights reserved."
+  },
+  "SignUpPage": {
+    "title": "Create an Account",
+    "emailLabel": "Email",
+    "emailPlaceholder": "you@example.com",
+    "passwordLabel": "Password",
+    "submitButton": "Sign Up",
+    "loginText": "Already have an account?",
+    "loginLink": "Log in"
+  },
+  "AdminDashboard": {
+    "title": "Admin Dashboard",
+    "welcome": "Welcome to the Admin Dashboard. Here you can manage your application."
+  },
+  "MultiCsvAnalyzer": {
+    "selectFilesError": "Please select one or more files (.csv, .xlsx)",
+    "analysisFailedError": "Analysis failed",
+    "filesClearedToast": "Files and analysis cleared",
+    "analyzingButton": "Analyzing...",
+    "analyzeButton": "Analyze Files",
+    "cachedResultsText": "⚡ Analysis results loaded from cache.",
+    "comparisonTab": "Comparison"
+  },
+  "ComparisonView": {
+    "noData": "No comparison data available.",
+    "schemaComparisonTitle": "Schema Comparison",
+    "schemaComparisonDescription": "Common and differing columns across all files.",
+    "commonColumnsTitle": "Common Columns",
+    "differingColumnsTitle": "Differing Columns",
+    "statisticalComparisonTitle": "Statistical Comparison",
+    "statisticalComparisonDescription": "Mean and distinct value counts for common columns."
+  },
+  "SingleFileView": {
+    "overviewTab": "Overview",
+    "distributionsTab": "Distributions",
+    "correlationsTab": "Correlations",
+    "outliersTab": "Outliers",
+    "timeSeriesTab": "Time Series",
+    "clusterTab": "Cluster",
+    "advancedPlotsTab": "Advanced Plots",
+    "fileInfoTitle": "File Info",
+    "rows": "Rows",
+    "cols": "Columns",
+    "completeness": "Completeness",
+    "columnTypesTitle": "Column Types",
+    "columnStatisticsTitle": "Column Statistics",
+    "valueDistributionsTitle": "Value Distributions",
+    "outlierDetectionTitle": "Outlier Detection",
+    "timeSeriesAnalysisTitle": "Time Series Analysis",
+    "clusterAnalysisTitle": "Cluster Analysis",
+    "violinPlotTitle": "Violin Plots",
+    "pairPlotTitle": "Pair Plots"
+  },
+  "Header": {
+    "title": "CSV Analyzer",
+    "subtitle": "Compare & analyze CSV/Excel files"
+  },
+  "FileDropzone": {
+    "fileTooLargeError": "{fileName}: File too large ({fileSize} MB). Max is {maxFileSize} MB.",
+    "invalidFileType": "{fileName}: Invalid file type. Allowed are: {accept}",
+    "dragAndDrop": "Drag & Drop files here or click to select",
+    "acceptedFormats": "Accepted formats: {accept}",
+    "selectedFiles": "Selected Files"
+  }
+}
